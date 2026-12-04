@@ -1,227 +1,145 @@
-# 🌍 TerraVision — AI Satellite Change Analysis
+# TerraVision — AI Satellite Change Analysis
 
-Select any area on a map → fetch historical satellite images → AI analyses what changed.
+A geospatial intelligence platform that lets users select any region on an interactive map, retrieve historical satellite imagery, and run multimodal AI change detection to analyze environmental, urban, and terrain transformations.
 
 ---
 
-## 🗂 Project Structure
+## Overview
 
+**TerraVision** combines interactive web mapping (**Leaflet.js** + **Leaflet.draw**), multi-source satellite imagery (**Google Earth Engine** with **NASA GIBS / MODIS** fallback), and **Groq Vision** (`llama-3.2-11b-vision-preview`) to generate structured before/after change reports—complete with quantitative metrics, severity ratings, and environmental impact summaries.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[User Draws AOI Rectangle on Map] --> B[POST /api/images/fetch]
+    B --> C[Node.js Image Service]
+    C -->|Primary| D[Python GEE Microservice :5001<br/>Sentinel-2 SR Harmonized]
+    C -->|Fallback| E[NASA GIBS / MODIS Terra<br/>No Auth Required]
+    D --> F[Before & After Image URLs]
+    E --> F
+    F --> G[POST /api/analysis/compare]
+    G --> H[Groq Vision API<br/>llama-3.2-11b-vision-preview]
+    H --> I[Structured JSON Report<br/>Summary, Changes, Metrics, Severity]
 ```
-terra-vision/
+
+---
+
+## Satellite Image Sources
+
+| Source | Dataset | Resolution | Coverage | Authentication |
+| :--- | :--- | :---: | :---: | :--- |
+| **Google Earth Engine** *(Primary)* | `COPERNICUS/S2_SR_HARMONIZED` (Sentinel-2) | `10 m/px` | 2015–present | `earthengine authenticate` |
+| **NASA GIBS** *(Automatic Fallback)* | MODIS Terra CorrectedReflectance TrueColor | `~250 m/px` | 2000–present | None required |
+
+- **Cloud Filtering:** GEE automatically selects the least-cloudy scene within the requested date range.
+- **Zero-Config Fallback:** If the GEE microservice is offline or unauthenticated, the backend seamlessly falls back to NASA GIBS WMS imagery.
+
+---
+
+## AI Vision Pipeline
+
+- **Primary Model:** `llama-3.2-11b-vision-preview` (via Groq API) — ingests paired before/after imagery and outputs structured JSON (`summary`, `changes[]`, `metrics{}`, `severity`, `environmental_impact`).
+- **Text Fallback:** Automatically falls back to `llama-3.3-70b-versatile` if the vision model is unavailable.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | HTML5, CSS3, Vanilla JavaScript, Leaflet.js, Leaflet.draw, CartoDB Dark |
+| **Backend** | Node.js, Express, Axios, Multer, `dotenv`, `cors` |
+| **Geospatial Microservice** | Python, Flask, `earthengine-api`, Pillow, Requests |
+| **AI Inference** | Groq SDK (`llama-3.2-11b-vision-preview`, `llama-3.3-70b-versatile`) |
+
+---
+
+## Repository Structure
+
+```text
 ├── frontend/
-│   ├── index.html          ← Main webpage
-│   ├── css/style.css       ← All styles
+│   ├── index.html                  # Main application UI
+│   ├── css/style.css               # Application styles
 │   └── js/
-│       ├── app.js          ← Screen navigation + state
-│       ├── map.js          ← Leaflet map + rectangle draw
-│       └── analysis.js     ← Fetch images + show AI results
-│
-└── backend/
-    ├── server.js           ← Express server (entry point)
-    ├── package.json        ← Node dependencies
-    ├── .env.example        ← Copy to .env and fill in keys
-    ├── gee_server.py       ← Python microservice for GEE images
-    │
-    ├── routes/
-    │   ├── images.js       ← POST /api/images/fetch
-    │   └── analysis.js     ← POST /api/analysis/compare
-    │
-    └── services/
-        ├── imageService.js   ← Calls GEE Python server / NASA GIBS fallback
-        └── analysisService.js ← Calls Groq API for vision analysis
+│       ├── app.js                  # Navigation & state management
+│       ├── map.js                  # Leaflet map & rectangle AOI selector
+│       └── analysis.js             # Image fetching & AI report rendering
+├── backend/
+│   ├── server.js                   # Express server entrypoint (port 3000)
+│   ├── gee_server.py               # Flask microservice for Google Earth Engine (port 5001)
+│   ├── package.json                # Node.js dependencies
+│   ├── routes/
+│   │   ├── images.js               # POST /api/images/fetch
+│   │   └── analysis.js             # POST /api/analysis/compare
+│   └── services/
+│       ├── imageService.js         # GEE / NASA GIBS / Planetary Computer fetcher
+│       └── analysisService.js      # Groq Vision comparison service
+├── SETUP.md
+├── .gitignore
+└── README.md
 ```
 
 ---
 
-## ⚡ Quick Start (3 steps)
+## Getting Started
 
-### Step 1 — Get your API Keys
+### 1. Prerequisites
+- **Node.js** (v18+ recommended)
+- **Python** (3.9+ if running the GEE microservice)
+- **Groq API Key** *(required)* — create a free key at [console.groq.com/keys](https://console.groq.com/keys)
+- **Google Earth Engine** *(optional)* — register at [earthengine.google.com](https://earthengine.google.com/)
 
-#### 🤖 Groq API Key (REQUIRED for AI analysis)
-1. Go to **https://console.groq.com/keys**
-2. Sign up (free) → Create API Key
-3. Copy the key — you'll need it for `.env`
+### 2. Configure Environment
+Create `backend/.env` (excluded from Git via `.gitignore`):
+```env
+GROQ_API_KEY=your_groq_api_key
+PORT=3000
+```
 
-#### 🛰 Google Earth Engine (for best satellite images)
-1. Go to **https://earthengine.google.com/**
-2. Click "Get Started" → register with a Google account
-3. Wait for approval (usually instant for personal use)
-4. After approval, on your computer run:
-   ```bash
-   pip install earthengine-api flask Pillow requests
-   earthengine authenticate
-   ```
-   This opens a browser to authenticate your Google account.
-
-> **Without GEE:** The app automatically falls back to **NASA GIBS/MODIS** imagery
-> (always works, no auth, lower resolution). You can skip GEE setup initially.
-
----
-
-### Step 2 — Configure environment
-
+### 3. Run the Node.js Backend
 ```bash
-cd terra-vision/backend
-cp .env.example .env
-```
-
-Open `.env` and fill in:
-```
-GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxx
-```
-
----
-
-### Step 3 — Install & Run
-
-#### Terminal 1 — Node.js Backend
-```bash
-cd terra-vision/backend
+cd backend
 npm install
 npm run dev
 ```
-Server starts at **http://localhost:3000**
+The server starts at `http://localhost:3000` and serves `frontend/` automatically.
 
-#### Terminal 2 — GEE Python Server (optional but recommended)
+### 4. Run the GEE Microservice *(Optional)*
 ```bash
-cd terra-vision/backend
+cd backend
+pip install earthengine-api flask Pillow requests
+earthengine authenticate
 python gee_server.py
 ```
-Runs at **http://localhost:5001**
-
-#### Open the app
-Browse to **http://localhost:3000**
+The GEE bridge runs at `http://localhost:5001`. If skipped, the app uses NASA GIBS automatically.
 
 ---
 
-## 🔄 How It Works
+## Example Regions to Analyze
 
-```
-User draws rectangle on map
-         ↓
-POST /api/images/fetch
-         ↓
-Node.js → asks Python GEE server (port 5001)
-         ↓ (if GEE unavailable)
-Fallback → NASA GIBS WMS (always works)
-         ↓
-Returns: before image URL + after image URL
-         ↓
-POST /api/analysis/compare
-         ↓
-Node.js sends both images to Groq API
-(model: llama-3.2-11b-vision-preview)
-         ↓
-Groq returns JSON: summary, changes[], metrics{}, severity
-         ↓
-Frontend renders the comparison report
-```
+| Location | Coordinates | Change Pattern |
+| :--- | :---: | :--- |
+| **Amazon Rainforest** | `-3°S, -60°W` | Deforestation & canopy loss |
+| **Las Vegas** | `36°N, -115°W` | Rapid urban expansion |
+| **Aral Sea** | `45°N, 59°E` | Surface water recession |
+| **Dubai Coast** | `25°N, 55°E` | Coastal land reclamation |
+| **Himalayan Glaciers** | `28°N, 86°E` | Glacial retreat |
+| **Kerala Flood Zone** | `9°N, 76°E` | Flood inundation & recovery |
 
 ---
 
-## 🧑‍💻 Tech Stack
+## Troubleshooting
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | HTML + CSS + Vanilla JS |
-| Map | Leaflet.js + OpenStreetMap (CartoDB Dark) |
-| Rectangle Draw | Leaflet.draw plugin |
-| Backend | Node.js + Express |
-| AI Analysis | Groq API (llama-3.2-11b-vision-preview) |
-| Satellite Images | Google Earth Engine (primary) |
-| Image Fallback | NASA GIBS / MODIS Terra (no auth needed) |
-| GEE Bridge | Python Flask microservice |
+- **`GROQ_API_KEY` not set:** Ensure `backend/.env` exists and defines `GROQ_API_KEY`.
+- **`GEE not initialized`:** Run `earthengine authenticate` in your terminal, or omit `gee_server.py` to use the automatic NASA GIBS fallback.
+- **Blank/cloudy imagery:** Try adjusting the date range or selecting a less cloud-covered region (coastlines and urban areas work best).
+- **Port conflict:** Update `PORT` in `backend/.env` (e.g., `PORT=3001`).
 
 ---
 
-## 🛰 Satellite Image Sources
+## License
 
-### Primary: Google Earth Engine
-- **Dataset:** Sentinel-2 SR Harmonized (COPERNICUS/S2_SR_HARMONIZED)
-- **Resolution:** 10 meters/pixel
-- **Coverage:** 2015–present
-- **Cloud filtering:** Auto-selects least cloudy image in date range
-- **Auth:** One-time `earthengine authenticate`
-
-### Fallback: NASA GIBS / MODIS Terra
-- **Dataset:** MODIS Terra CorrectedReflectance TrueColor
-- **Resolution:** ~250 meters/pixel
-- **Coverage:** 2000–present
-- **Auth:** None required
-- **Note:** Lower resolution but globally available
-
----
-
-## 🤖 AI Model
-
-**Groq:** `llama-3.2-11b-vision-preview`
-- Accepts two images (before + after)
-- Returns structured JSON: summary, changes, metrics, severity, environmental impact
-- Falls back to `llama-3.3-70b-versatile` (text) if vision model is unavailable
-
----
-
-## ❓ Troubleshooting
-
-### "GROQ_API_KEY is not set"
-→ Make sure you created a `.env` file from `.env.example` and added your key.
-
-### "GEE not initialized"
-→ Run `earthengine authenticate` in your terminal.
-→ Or just ignore — the app will use NASA GIBS as fallback automatically.
-
-### Images show as blank/broken
-→ This is normal for some regions with heavy cloud cover.
-→ Try a different date range or a different area.
-→ Coastlines and cities work best.
-
-### "Cannot GET /"
-→ Make sure you're running `npm run dev` inside the `backend/` folder.
-→ The server serves frontend from `../frontend/`.
-
-### Port already in use
-→ Change `PORT=3000` in `.env` to `PORT=3001` (or any free port).
-
----
-
-## 🔮 Good Areas to Try
-
-| Location | Coordinates | Why Interesting |
-|----------|-------------|-----------------|
-| Amazon rainforest | -3°S, -60°W | Deforestation tracking |
-| Las Vegas | 36°N, -115°W | Urban expansion |
-| Aral Sea | 45°N, 59°E | Water loss |
-| Dubai coast | 25°N, 55°E | Land reclamation |
-| Himalayan glaciers | 28°N, 86°E | Glacier retreat |
-| Kerala floods area | 9°N, 76°E | Flood/recovery |
-
----
-
-## 📦 Dependencies
-
-### Node.js (backend/package.json)
-```json
-{
-  "express":    "HTTP server + routing",
-  "cors":       "Cross-origin requests",
-  "dotenv":     "Environment variables",
-  "groq-sdk":   "Groq AI API client",
-  "axios":      "HTTP requests (image fetch)",
-  "multer":     "File upload handling",
-  "node-fetch": "Fetch API for Node",
-  "nodemon":    "Dev auto-restart (devDep)"
-}
-```
-
-### Python (gee_server.py)
-```
-flask             HTTP microservice
-earthengine-api   Google Earth Engine SDK
-Pillow            Image processing
-requests          HTTP client
-```
-
----
-
-## 📄 License
-MIT — Free to use and modify.
+MIT
